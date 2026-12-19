@@ -1472,18 +1472,24 @@ export async function upsertMasterItem(
         .union([z.literal("on"), z.literal("true"), z.null()])
         .optional()
         .transform((v) => v !== null && v !== undefined),
+      // Vehicle types only: 1T / 1.7T / HCV, or blank for none yet.
+      category: z
+        .union([z.enum(["1t", "1_7t", "hcv"]), z.literal(""), z.null()])
+        .optional()
+        .transform((v) => v || null),
     })
     .safeParse(formToObject(formData));
   if (!parsed.success) return { ok: false, error: "Name is required" };
 
-  const { id, label, isActive } = parsed.data;
+  const { id, label, isActive, category } = parsed.data;
   const t = masterTables[table];
   const nameColumn = table === "lostReasons" ? "label" : "name";
+  const extra = table === "vehicleTypes" ? { category } : {};
 
   if (id) {
     await db
       .update(t)
-      .set({ [nameColumn]: label, isActive } as never)
+      .set({ [nameColumn]: label, isActive, ...extra } as never)
       .where(and(eq(t.id, id), eq(t.organizationId, session.organizationId)));
   } else {
     await db
@@ -1491,6 +1497,7 @@ export async function upsertMasterItem(
       .values({
         organizationId: session.organizationId,
         [nameColumn]: label,
+        ...extra,
       } as never);
   }
   revalidatePath("/admin/master-data");

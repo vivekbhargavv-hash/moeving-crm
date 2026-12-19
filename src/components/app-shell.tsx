@@ -105,6 +105,8 @@ const TITLES: Record<string, string> = {
   "/admin/master-data": "Master data",
   "/admin/cost-defaults": "Cost defaults",
   "/admin/website-leads": "Website leads",
+  "/admin/reminders": "Reminders",
+  "/admin/leadership-links": "Leadership links",
   "/settings": "Settings",
   "/deployments": "Deployments",
   "/leads": "Leads",

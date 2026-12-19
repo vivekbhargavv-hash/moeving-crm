@@ -3,7 +3,12 @@ import type { Filters } from "@/components/pipeline/filters";
 import type { SalesStage } from "@/db/schema";
 import { requireSales } from "@/server/auth";
 import { guessDesktop } from "@/server/device";
-import { getMasterData, listOpportunities } from "@/server/queries";
+import {
+  countOpportunities,
+  getMasterData,
+  getOrgSettings,
+  listOpportunities,
+} from "@/server/queries";
 
 export const dynamic = "force-dynamic";
 
@@ -44,15 +49,24 @@ export default async function PipelinePage({
     vehicleTypeIds: list(sp.vehicle),
   };
 
-  const [opportunities, master, initialDesktop] = await Promise.all([
+  const staleOnly = sp.stale === "1";
+  const { staleAfterDays } = await getOrgSettings();
+  const scoped = {
+    ...filters,
+    search,
+    ownerIds: mine ? [session.userId] : filters.ownerIds,
+  };
+
+  const [opportunities, staleCount, master, initialDesktop] = await Promise.all([
     listOpportunities({
-      ...filters,
-      search,
-      ownerIds: mine ? [session.userId] : filters.ownerIds,
+      ...scoped,
+      staleAfterDays: staleOnly ? staleAfterDays : undefined,
       // A backstop. It is safe to keep low because search runs in SQL: a deal
       // past the cap is still one search away, not hidden.
       limit: 250,
     }),
+    // The same view, counted, so the switch can say how many before it is on.
+    countOpportunities({ ...scoped, staleAfterDays }),
     getMasterData(),
     guessDesktop(),
   ]);
@@ -78,6 +92,9 @@ export default async function PipelinePage({
         showingMine={mine}
         capped={opportunities.length >= 250}
         initialDesktop={initialDesktop}
+        staleOnly={staleOnly}
+        staleCount={staleCount}
+        staleAfterDays={staleAfterDays}
       />
     </>
   );

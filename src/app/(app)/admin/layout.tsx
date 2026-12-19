@@ -10,6 +10,8 @@ const TABS = [
   { href: "/admin/master-data", label: "Master data" },
   { href: "/admin/cost-defaults", label: "Cost defaults" },
   { href: "/admin/website-leads", label: "Website leads" },
+  { href: "/admin/reminders", label: "Reminders" },
+  { href: "/admin/leadership-links", label: "Leadership" },
 ];
 
 /**

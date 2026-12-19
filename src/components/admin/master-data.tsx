@@ -5,9 +5,16 @@ import { useRouter } from "next/navigation";
 import * as React from "react";
 
 import { Badge, Button, Card, CardHeader, Field, Input, Sheet } from "@/components/ui";
+import { categoryLabel, VEHICLE_CATEGORIES } from "@/lib/vehicle-categories";
 import { reorderMasterItems, upsertMasterItem } from "@/server/actions";
 
-type Item = { id: string; label: string; isActive: boolean };
+type Item = {
+  id: string;
+  label: string;
+  isActive: boolean;
+  /** Vehicle types only: 1t / 1_7t / hcv, or null. */
+  category?: string | null;
+};
 type Table = "cities" | "vehicleTypes" | "lostReasons";
 
 export function MasterDataEditor({
@@ -17,12 +24,15 @@ export function MasterDataEditor({
   /** Show move up/down controls — the list order is the dropdown order. */
   orderable,
   orderHint,
+  withCategory,
 }: {
   table: Table;
   title: string;
   items: Item[];
   orderable?: boolean;
   orderHint?: string;
+  /** Ask which of 1T / 1.7T / HCV each item belongs to. */
+  withCategory?: boolean;
 }) {
   const router = useRouter();
   const [editing, setEditing] = React.useState<Item | "new" | null>(null);
@@ -94,6 +104,17 @@ export function MasterDataEditor({
                   className="flex min-w-0 flex-1 items-center gap-2 py-3.5 text-left text-sm"
                 >
                   <span className="truncate">{item.label}</span>
+                  {withCategory ? (
+                    <Badge
+                      className={
+                        item.category
+                          ? "bg-canvas text-ink"
+                          : "bg-amber-50 text-amber-800"
+                      }
+                    >
+                      {categoryLabel(item.category)}
+                    </Badge>
+                  ) : null}
                   {!item.isActive ? (
                     <Badge className="bg-slate-100 text-slate-500">off</Badge>
                   ) : null}
@@ -152,6 +173,25 @@ export function MasterDataEditor({
           <Field label="Name">
             <Input name="label" required autoFocus defaultValue={current?.label ?? ""} />
           </Field>
+          {withCategory ? (
+            <Field
+              label="Category"
+              hint="How leadership sees demand: 1T, 1.7T or HCV."
+            >
+              <select
+                name="category"
+                defaultValue={current?.category ?? ""}
+                className="h-12 w-full rounded-xl border border-line bg-white px-3 text-[16px] focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/60"
+              >
+                <option value="">No category</option>
+                {VEHICLE_CATEGORIES.map((c) => (
+                  <option key={c.value} value={c.value}>
+                    {c.label} — {c.hint}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          ) : null}
           {current ? (
             <label className="flex items-center gap-3 text-sm">
               <input

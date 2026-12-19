@@ -1,6 +1,8 @@
 # Good Deal — Session Handoff
 
-**Last updated:** 27 November 2026 (strategic customer meetings: a desktop
+**Last updated:** 19 December 2026 (stale-deal reminders; a no-login
+leadership demand page; 1T / 1.7T / HCV vehicle categories — see § 0, first
+item). Before that, 27 November 2026 (strategic customer meetings: a desktop
 Meetings board, the thread under each key customer, and follow-ups with an
 owner and a date). Before that, 26 November (website chatbot leads: an API /
 webhook that posts leads into Leads, with keys made in Admin → Website leads),
@@ -19,6 +21,68 @@ Read this, then `README.md` for setup mechanics.
 ---
 
 ## 0. START HERE — the things waiting on a human
+
+### Reminders, leadership page, vehicle categories (19 Dec) — NOT YET LIVE
+
+Three things Vivek asked for, in one PR:
+
+1. **Stale-deal reminders.** An open deal (First Contact → Contracting) with no
+   note and no stage change for N days "needs an update". N is
+   `organizations.stale_after_days` (default 7, 1–90), set in **Admin →
+   Reminders**. Field edits (`updated` events) deliberately do not count — the
+   point is the conversation being written down. Rules and wording are in
+   `lib/stale-deals.ts` (tested); the SQL twin is `daysSinceActivitySql` in
+   `server/reminders.ts`. Both count **India calendar days**.
+   - Pipeline: amber "Nd no update" mark on cards and rows, and a **Needs
+     update** switch (`?stale=1`) with a live count for the current view.
+   - **Phone**: weekdays 10:00 IST, one notification per owner
+     (`/api/cron/stale-push`). **Email**: Mondays 09:00 IST, each owner their
+     own list, every admin a summary by owner (`/api/cron/stale-email`).
+   - Both are **Vercel Schedules** in `vercel.json` (`stale-deals-push`,
+     `stale-deals-email`), path targets with `requestMethod: GET`, timezone
+     `Asia/Kolkata`. Path targets were chosen over private function targets
+     because the function-target build path for a Next.js App Router route
+     could not be verified from a sandbox; the routes check `CRON_SECRET`
+     (`server/cron-auth.ts`) and refuse everything when it is unset. On Hobby
+     the run lands within 15 minutes of the hour (forced jitter).
+   - **Sent once a day, however often Vercel delivers**: each run first claims
+     the India date in `organizations.stale_push_sent_on` /
+     `stale_email_sent_on` with one conditional UPDATE.
+   - Admin → Reminders also previews who would be reminded now and has **Send
+     me a test** (to the admin pressing it only).
+2. **Leadership demand page**, `/view/<token>`, no login. Deployment (won
+   deals: sold / deployed / to deploy / dropped, and to-deploy by month due)
+   and Forecast (open deals by expected closing month, **full fleet, not
+   probability-weighted**), grouped by City, Vehicle category or Client, in
+   Vehicles or ₹ (monthly rent × vehicles), with City and Category filters.
+   Arithmetic in `lib/demand.ts` (tested); data in `server/demand-queries.ts`,
+   which selects no owners, costs, margins or notes. Links are made, counted
+   and switched off in **Admin → Leadership** (`leadership_links`; the token is
+   stored as is so it can be re-copied). The page is server-rendered with
+   plain links, `noindex`, `referrer: no-referrer`.
+3. **Vehicle categories**: `vehicle_types.category` (enum `1t`, `1_7t`, `hcv`),
+   set per type in Master data. Also a "Vehicle category" filter on the
+   internal Forecast (`?cat=`) and Deployments screens and their exports.
+
+**Before merging — in this order:**
+- **Apply `drizzle/0017_reminders_categories_leadership.sql`** to production
+  (Neon connector, `run_sql_transaction`). Additive; the Pipeline, Forecast,
+  Deployments and Master data read its columns on every load, so it must go
+  first. It files existing vehicle types by name; check
+  `select name, category from vehicle_types` afterwards for any null.
+- **Set `CRON_SECRET`** in Vercel (Production). Without it the reminder jobs
+  answer 401 and nothing is sent — safe, but off.
+- **Email (optional, can follow):** `RESEND_API_KEY` and `EMAIL_FROM` on a
+  domain verified in Resend. Until then Admin → Reminders says email is off and
+  only phones are reminded. Which domain to send from was still open on 19 Dec.
+
+Verified locally (Postgres 16 with 0000–0017 + demo data, Clerk stubbed and
+restored): migration, category back-fill, stale query and once-a-day claim,
+email HTML for owner and admin, every new screen at 390px and 1280px, the
+admin flows (save days, category, make / switch off a link, revoked link
+refused), cron routes refusing a call without the secret, `next build`.
+**Not verified:** a real Vercel Schedules run, a real Resend send, and a real
+phone notification — all need the deployed app.
 
 ### Strategic customer meetings (27 Nov) — LIVE
 
@@ -762,6 +826,11 @@ NEXT_PUBLIC_CLERK_SIGN_IN_URL       /sign-in
 NEXT_PUBLIC_VAPID_PUBLIC_KEY        Web Push public key (safe to ship to browsers)
 VAPID_PRIVATE_KEY                   Web Push private key — a secret
 VAPID_SUBJECT                       mailto: contact the push services may use
+CRON_SECRET                         Bearer token Vercel sends with scheduled calls;
+                                    unset = reminder jobs refuse to run
+RESEND_API_KEY                      Resend key for the Monday reminder email
+EMAIL_FROM                          "Good Deal CRM <crm@…>" on a Resend-verified domain
+APP_URL                             optional; links in emails (defaults to production)
 BLOB_STORE_ID                       private Vercel Blob store for agreements —
                                     added by Vercel when the store is connected
                                     (keyless; a BLOB_READ_WRITE_TOKEN would

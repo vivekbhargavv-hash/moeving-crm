@@ -2,6 +2,7 @@
 
 import {
   ChevronRight,
+  Clock,
   Download,
   LayoutGrid,
   ListFilter,
@@ -17,6 +18,7 @@ import { useRouter } from "next/navigation";
 import * as React from "react";
 
 import { missingAgreement, NoAgreementMark } from "@/components/customers/no-agreement";
+import { NeedsUpdateMark } from "@/components/pipeline/needs-update";
 import { PipelineList } from "@/components/pipeline/table";
 import { Segmented } from "@/components/ui";
 import { StageChanger, type StageTarget } from "@/components/stage-changer";
@@ -55,6 +57,12 @@ type Props = {
   capped: boolean;
   /** The server's guess at the layout, from the user agent. */
   initialDesktop: boolean;
+  /** Showing only deals that need an update (`?stale=1`). */
+  staleOnly: boolean;
+  /** How many deals in this view need an update, whatever the switch says. */
+  staleCount: number;
+  /** The admin's number of quiet days, for the switch's explanation. */
+  staleAfterDays: number;
 };
 
 /** Cards drawn per stage column before "Show more". */
@@ -72,6 +80,9 @@ export function PipelineBoard({
   showingMine,
   capped,
   initialDesktop,
+  staleOnly,
+  staleCount,
+  staleAfterDays,
 }: Props) {
   // One layout and one view are built, not all four: the others used to be
   // rendered and hidden with CSS, which on a phone in List view meant ~300
@@ -179,7 +190,7 @@ export function PipelineBoard({
   // it here put a "1" on the badge before anyone had filtered anything.
   const filterCount = activeFilterCount({ ...filters, ownerIds: [] });
   const filtersChanged =
-    filterCount > 0 || filters.ownerIds.length > 0 || !showingMine;
+    filterCount > 0 || filters.ownerIds.length > 0 || !showingMine || staleOnly;
 
   /**
    * Filters live in the URL, so changing one is a navigation.
@@ -187,9 +198,15 @@ export function PipelineBoard({
    * `scroll: false` keeps your place in the list, and the transition means the
    * control stays live while the server answers instead of freezing.
    */
-  function apply(next: Filters, scope?: "mine" | "all", q = query) {
+  function apply(
+    next: Filters,
+    scope?: "mine" | "all",
+    q = query,
+    stale = staleOnly,
+  ) {
     const p = new URLSearchParams();
     if (q.trim()) p.set("q", q.trim());
+    if (stale) p.set("stale", "1");
     if (next.stages.length) p.set("stage", next.stages.join(","));
     if (next.cityIds.length) p.set("city", next.cityIds.join(","));
     if (next.vehicleTypeIds.length) p.set("vehicle", next.vehicleTypeIds.join(","));
@@ -333,7 +350,7 @@ export function PipelineBoard({
             {pending ? "…" : `${filtered.length} ${filtered.length === 1 ? "deal" : "deals"}`}
             {filtersChanged ? (
               <button
-                onClick={() => apply(EMPTY_FILTERS, "mine")}
+                onClick={() => apply(EMPTY_FILTERS, "mine", query, false)}
                 className="ml-2 font-semibold text-brand-ink underline-offset-2"
               >
                 Reset
@@ -341,6 +358,14 @@ export function PipelineBoard({
             ) : null}
           </p>
         </div>
+
+        <StaleSwitch
+          className="mt-2 w-full"
+          on={staleOnly}
+          count={staleCount}
+          days={staleAfterDays}
+          onToggle={() => apply(filters, undefined, query, !staleOnly)}
+        />
 
         {capped ? (
           <p className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-[12px] text-amber-900">
@@ -403,6 +428,13 @@ export function PipelineBoard({
             </span>
           ) : null}
         </button>
+        <StaleSwitch
+          className="h-11 shrink-0"
+          on={staleOnly}
+          count={staleCount}
+          days={staleAfterDays}
+          onToggle={() => apply(filters, undefined, query, !staleOnly)}
+        />
         <a
           href="/api/export/deals"
           className="flex h-11 shrink-0 items-center gap-2 rounded-xl border border-line bg-white px-3.5 text-sm font-medium text-muted hover:bg-canvas"
@@ -586,6 +618,48 @@ export function PipelineBoard({
   );
 }
 
+/**
+ * "Needs update": the deals nobody has written on for the admin's number of
+ * days. The count is there even when the switch is off, so a quiet deal is
+ * one glance away rather than something you have to think to look for.
+ */
+function StaleSwitch({
+  on,
+  count,
+  days,
+  onToggle,
+  className,
+}: {
+  on: boolean;
+  count: number;
+  days: number;
+  onToggle: () => void;
+  className?: string;
+}) {
+  if (!on && count === 0) return null;
+  return (
+    <button
+      onClick={onToggle}
+      aria-pressed={on}
+      title={`Open deals with no note or stage change for ${days} days or more`}
+      className={cn(
+        "flex h-11 items-center justify-center gap-2 rounded-xl border px-3.5 text-sm font-medium",
+        on
+          ? "border-amber-400 bg-amber-100 text-amber-900"
+          : "border-amber-200 bg-amber-50 text-amber-900 hover:bg-amber-100",
+        className,
+      )}
+    >
+      <Clock size={16} />
+      Needs update
+      <span className="tabular flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-500 px-1 text-[11px] font-bold text-white">
+        {count}
+      </span>
+      {on ? <X size={15} className="opacity-70" /> : null}
+    </button>
+  );
+}
+
 function StageSummary({
   list,
   stage,
@@ -716,6 +790,7 @@ function DealCard({
             {stage.label}
           </Badge>
           {missingAgreement(opp) ? <NoAgreementMark /> : null}
+          {opp.needsUpdate ? <NeedsUpdateMark days={opp.daysSinceUpdate} /> : null}
         </span>
         <span className="flex items-center gap-0.5 text-[13px] font-semibold text-brand-ink">
           Move stage <ChevronRight size={15} />

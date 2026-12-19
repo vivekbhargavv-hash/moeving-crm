@@ -42,8 +42,8 @@ export default async function LeadershipLinksPage() {
           Leadership links
         </h1>
         <p className="text-sm text-muted">
-          A view-only page of Deployment and Forecast — by city, vehicle category
-          and client, in vehicles or rupees — that opens without signing in.
+          A live, view-only page of the vehicles ops has to deploy — by city and
+          client, in 1T, 1.7T and HCV — that opens without signing in.
           Make one link per person, so you can switch off just theirs if it is
           ever forwarded.
         </p>

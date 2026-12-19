@@ -11,6 +11,7 @@ const TABS = [
   { href: "/admin/cost-defaults", label: "Cost defaults" },
   { href: "/admin/website-leads", label: "Website leads" },
   { href: "/admin/reminders", label: "Reminders" },
+  { href: "/admin/fleet", label: "Fleet & plan" },
   { href: "/admin/leadership-links", label: "Leadership" },
 ];
 

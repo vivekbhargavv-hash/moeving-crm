@@ -79,19 +79,15 @@ export function LeadershipLinks({ base, links }: { base: string; links: Link[] }
         <CardHeader title="What the page shows" />
         <ul className="list-disc space-y-1.5 pb-4 pl-8 pr-4 text-[13px] text-muted">
           <li>
-            <b className="text-ink">Deployment</b> — won deals: sold, deployed, still
-            to deploy and dropped, and what is still to deploy by month.
+            <b className="text-ink">Vehicles to deploy</b> — by city, opening into
+            clients, in 1T, 1.7T and HCV. Always live.
           </li>
           <li>
-            <b className="text-ink">Forecast</b> — open deals by the month they are
-            expected to close, counting each deal&apos;s full fleet.
+            Big number: ready now (won or contracting, not yet on the road). Small
+            &ldquo;+&rdquo; number: coming next (in negotiation).
           </li>
           <li>
-            Grouped by city, vehicle category (1T, 1.7T, HCV) or client, in vehicles
-            or rupees a month. Always live.
-          </li>
-          <li>
-            It never shows deal owners, costs, margins or notes, and it cannot change
+            It never shows deal owners, money, margins or notes, and it cannot change
             anything.
           </li>
         </ul>

@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import { db } from "@/db";
 import {
@@ -11,8 +11,7 @@ import {
   organizations,
   vehicleTypes,
 } from "@/db/schema";
-import { OPEN_STAGES } from "@/lib/constants";
-import type { DemandDeal } from "@/lib/demand";
+import { NEXT_STAGES, READY_STAGES, type DemandDeal } from "@/lib/demand";
 
 /**
  * The leadership page has no signed-in person, so the LINK names the
@@ -51,11 +50,12 @@ export async function recordLeadershipView(id: string) {
 }
 
 /**
- * One row per deal the page can use: every open deal, and every won deal.
+ * One row per deal the page can use: won and contracting deals (ready to
+ * deploy) and deals in negotiation (coming next).
  *
  * Only what the page shows leaves the database — city, category, client,
- * fleet and rent. No owner, no costs, no margins, no notes: a link can be
- * forwarded, and what it cannot carry it cannot leak.
+ * fleet and dates. No owner, no money, no notes: a link can be forwarded, and
+ * what it cannot carry it cannot leak.
  */
 export async function getDemandDeals(organizationId: string): Promise<DemandDeal[]> {
   const rows = await db
@@ -69,7 +69,6 @@ export async function getDemandDeals(organizationId: string): Promise<DemandDeal
       fleetSize: opportunities.fleetSize,
       vehiclesDeployed: opportunities.vehiclesDeployed,
       vehiclesDropped: opportunities.vehiclesDropped,
-      price: sql<number | null>`coalesce(${opportunities.revenue}, ${opportunities.price})`,
       expectedCloseDate: opportunities.expectedCloseDate,
       deploymentDate: opportunities.deploymentDate,
     })
@@ -80,11 +79,8 @@ export async function getDemandDeals(organizationId: string): Promise<DemandDeal
     .where(
       and(
         eq(opportunities.organizationId, organizationId),
-        or(
-          inArray(opportunities.stage, OPEN_STAGES),
-          eq(opportunities.stage, "closed_won"),
-        ),
+        inArray(opportunities.stage, [...READY_STAGES, ...NEXT_STAGES]),
       ),
     );
-  return rows.map((r) => ({ ...r, price: r.price === null ? null : Number(r.price) }));
+  return rows;
 }

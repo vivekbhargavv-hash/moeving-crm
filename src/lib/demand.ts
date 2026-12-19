@@ -1,23 +1,16 @@
-import { OPEN_STAGES } from "@/lib/constants";
-import { categoryLabel, categoryRank } from "@/lib/vehicle-categories";
-
 /**
- * The leadership demand page's arithmetic (Vivek, Dec 2026).
+ * The leadership page's arithmetic (Vivek, Dec 2026): vehicles the ops team
+ * has to put on the road, by city, then by client, in three columns — 1T,
+ * 1.7T and HCV.
  *
- * Two views of demand, each grouped by City, Vehicle category or Client, in
- * vehicles or in rupees:
+ *   Ready        signed (won) or contracting deals: every vehicle of the fleet
+ *                not yet deployed or dropped. This is what ops must deploy.
+ *   Coming next  deals in negotiation, full fleet: likely to become ready.
  *
- *   Forecast    open deals by the month they are expected to close, counting
- *               each deal's FULL fleet (not weighted by stage probability).
- *   Deployment  won deals: sold, deployed, still to deploy and dropped, and
- *               what is still to deploy by the month it is due.
- *
- * Rupees are monthly: a vehicle's monthly rent times vehicles. On Deployment
- * the money follows the vehicles in each column — deployed revenue is what the
- * trucks already on the road earn a month.
+ * Earlier stages are left out — this is a deployment board, not a forecast.
  *
  * Kept free of React and the database: the page hands in one row per deal and
- * gets back finished grids, so every number on it is tested here.
+ * gets back finished rows, so every number on it is tested here.
  */
 
 export type DemandDeal = {
@@ -30,226 +23,104 @@ export type DemandDeal = {
   fleetSize: number;
   vehiclesDeployed: number;
   vehiclesDropped: number;
-  /** Monthly rent per vehicle, whole rupees. */
-  price: number | null;
   expectedCloseDate: string | null;
   deploymentDate: string | null;
 };
 
-export type GroupBy = "city" | "category" | "client";
-export type Measure = "vehicles" | "revenue";
+/** Vehicles by category. `other` holds deals with no vehicle type set. */
+export type Counts = { "1t": number; "1_7t": number; hcv: number; other: number; total: number };
 
-export const GROUP_LABEL: Record<GroupBy, string> = {
-  city: "City",
-  category: "Vehicle category",
-  client: "Client",
+export const READY_STAGES = ["closed_won", "contracting"] as const;
+export const NEXT_STAGES = ["negotiation"] as const;
+
+export const NO_CITY = "No city set";
+
+export type ClientRow = {
+  key: string;
+  label: string;
+  ready: Counts;
+  next: Counts;
+  /** Earliest date a ready vehicle is due, YYYY-MM-DD; null when none is dated. */
+  due: string | null;
+  /** True when the client has ready vehicles whose date has gone by. */
+  overdue: boolean;
 };
 
-export type Cell = { vehicles: number; revenue: number };
-const zero = (): Cell => ({ vehicles: 0, revenue: 0 });
-const add = (c: Cell, vehicles: number, price: number | null) => {
-  c.vehicles += vehicles;
-  c.revenue += vehicles * (price ?? 0);
+export type CityRow = { key: string; label: string; ready: Counts; next: Counts; clients: ClientRow[] };
+
+export type DeployBoard = {
+  ready: Counts;
+  next: Counts;
+  /** Ready vehicles whose due date has already gone by. */
+  overdue: number;
+  cities: CityRow[];
 };
 
-export type Column = { key: string; label: string; tone?: "warn" | "muted" };
+const empty = (): Counts => ({ "1t": 0, "1_7t": 0, hcv: 0, other: 0, total: 0 });
 
-export type Pivot = {
-  columns: Column[];
-  rows: { key: string; label: string; cells: Cell[]; total: Cell }[];
-  totals: Cell[];
-  total: Cell;
-};
-
-function groupOf(d: DemandDeal, by: GroupBy): { key: string; label: string; rank: number } {
-  if (by === "city") return { key: d.cityId ?? "none", label: d.city ?? "No city", rank: 0 };
-  if (by === "client") return { key: d.accountId, label: d.client, rank: 0 };
-  return { key: d.category ?? "none", label: categoryLabel(d.category), rank: categoryRank(d.category) };
+function addTo(c: Counts, category: string | null, vehicles: number) {
+  const k = category === "1t" || category === "1_7t" || category === "hcv" ? category : "other";
+  c[k] += vehicles;
+  c.total += vehicles;
 }
-
-/**
- * Lay deals into a grid. `place` says which columns a deal adds to and with
- * how many vehicles; a deal can land in several (Sold and Deployed, say).
- */
-function pivot(
-  deals: DemandDeal[],
-  by: GroupBy,
-  columns: Column[],
-  place: (d: DemandDeal) => { column: string; vehicles: number }[],
-  /** Which column orders the rows; the row total when not given. */
-  sortColumn?: string,
-): Pivot {
-  const index = new Map(columns.map((c, i) => [c.key, i]));
-  const groups = new Map<string, { key: string; label: string; rank: number; cells: Cell[] }>();
-  for (const d of deals) {
-    const spots = place(d).filter((s) => s.vehicles !== 0 && index.has(s.column));
-    if (!spots.length) continue;
-    const g = groupOf(d, by);
-    let row = groups.get(g.key);
-    if (!row) groups.set(g.key, (row = { ...g, cells: columns.map(zero) }));
-    for (const s of spots) add(row.cells[index.get(s.column)!]!, s.vehicles, d.price);
-  }
-
-  const sortIndex = sortColumn !== undefined ? index.get(sortColumn) : undefined;
-  const rows = [...groups.values()].map((r) => ({
-    key: r.key,
-    label: r.label,
-    rank: r.rank,
-    cells: r.cells,
-    // With a sort column the total is that column (Sold), not a sum of
-    // columns that overlap (Sold already contains Deployed).
-    total:
-      sortIndex !== undefined
-        ? { ...r.cells[sortIndex]! }
-        : r.cells.reduce((t, c) => ({ vehicles: t.vehicles + c.vehicles, revenue: t.revenue + c.revenue }), zero()),
-  }));
-
-  rows.sort((a, b) =>
-    by === "category"
-      ? a.rank - b.rank
-      : b.total.vehicles - a.total.vehicles || a.label.localeCompare(b.label),
-  );
-
-  const totals = columns.map((_, i) =>
-    rows.reduce(
-      (t, r) => ({ vehicles: t.vehicles + r.cells[i]!.vehicles, revenue: t.revenue + r.cells[i]!.revenue }),
-      zero(),
-    ),
-  );
-  const total = rows.reduce(
-    (t, r) => ({ vehicles: t.vehicles + r.total.vehicles, revenue: t.revenue + r.total.revenue }),
-    zero(),
-  );
-  return { columns, rows: rows.map(({ rank: _rank, ...r }) => r), totals, total };
-}
-
-const monthKey = (date: string) => date.slice(0, 7);
-
-export function monthShort(key: string) {
-  const [y, m] = key.split("-").map(Number);
-  return new Date(Date.UTC(y!, m! - 1, 1)).toLocaleDateString("en-IN", {
-    month: "short",
-    year: "2-digit",
-    timeZone: "UTC",
-  });
-}
-
-/* ----------------------------------------------------------------- forecast */
-
-export const OVERDUE = "overdue";
-
-/**
- * Open deals by expected closing month, full fleet. A deal whose month has
- * already passed is in Overdue rather than off the edge — it is still open,
- * and the same rule the CRM's own Forecast follows.
- */
-export function forecastPivot(deals: DemandDeal[], by: GroupBy, months: string[]) {
-  const open = deals.filter((d) => (OPEN_STAGES as string[]).includes(d.stage));
-  const first = months[0]!;
-  const anyOverdue = open.some((d) => d.expectedCloseDate && monthKey(d.expectedCloseDate) < first);
-  const columns: Column[] = [
-    ...(anyOverdue ? [{ key: OVERDUE, label: "Overdue", tone: "warn" as const }] : []),
-    ...months.map((m) => ({ key: m, label: monthShort(m) })),
-  ];
-  const grid = pivot(open, by, columns, (d) => {
-    if (!d.expectedCloseDate) return [];
-    const m = monthKey(d.expectedCloseDate);
-    return [{ column: m < first ? OVERDUE : m, vehicles: d.fleetSize }];
-  });
-  // Open deals nobody has dated, or dated past the window: said, not hidden.
-  const undated = open.filter((d) => !d.expectedCloseDate);
-  const later = open.filter((d) => d.expectedCloseDate && monthKey(d.expectedCloseDate) > months[months.length - 1]!);
-  return {
-    ...grid,
-    undated: sum(undated, (d) => d.fleetSize),
-    later: sum(later, (d) => d.fleetSize),
-  };
-}
-
-/* --------------------------------------------------------------- deployment */
 
 const stillToGo = (d: DemandDeal) =>
   Math.max(0, d.fleetSize - d.vehiclesDeployed - d.vehiclesDropped);
 
-export const STATUS_COLUMNS: Column[] = [
-  { key: "sold", label: "Sold" },
-  { key: "deployed", label: "Deployed" },
-  { key: "pending", label: "To deploy", tone: "warn" },
-  { key: "dropped", label: "Dropped", tone: "muted" },
-];
+const isReady = (d: DemandDeal) => (READY_STAGES as readonly string[]).includes(d.stage);
+const isNext = (d: DemandDeal) => (NEXT_STAGES as readonly string[]).includes(d.stage);
 
-/** Won deals: how much of what was sold is on the road. */
-export function deploymentStatusPivot(deals: DemandDeal[], by: GroupBy) {
-  const won = deals.filter((d) => d.stage === "closed_won");
-  return pivot(
-    won,
-    by,
-    STATUS_COLUMNS,
-    (d) => [
-      { column: "sold", vehicles: d.fleetSize },
-      { column: "deployed", vehicles: d.vehiclesDeployed },
-      { column: "pending", vehicles: stillToGo(d) },
-      { column: "dropped", vehicles: d.vehiclesDropped },
-    ],
-    "sold",
-  );
-}
+/** A won deal is due on its deployment date; a contracting one may only have its closing date. */
+const dueDate = (d: DemandDeal) => d.deploymentDate ?? d.expectedCloseDate;
 
-/**
- * What is still to deploy, by the month it is due. A due date already gone is
- * Overdue; beyond the window is Later; a won deal with no date is No date.
- */
-export function deploymentSchedulePivot(deals: DemandDeal[], by: GroupBy, months: string[]) {
-  const owed = deals.filter((d) => d.stage === "closed_won" && stillToGo(d) > 0);
-  const first = months[0]!;
-  const last = months[months.length - 1]!;
-  const columnOf = (d: DemandDeal) => {
-    if (!d.deploymentDate) return "nodate";
-    const m = monthKey(d.deploymentDate);
-    return m < first ? OVERDUE : m > last ? "later" : m;
-  };
-  const used = new Set(owed.map(columnOf));
-  const columns: Column[] = [
-    ...(used.has(OVERDUE) ? [{ key: OVERDUE, label: "Overdue", tone: "warn" as const }] : []),
-    ...months.map((m) => ({ key: m, label: monthShort(m) })),
-    ...(used.has("later") ? [{ key: "later", label: "Later" }] : []),
-    ...(used.has("nodate") ? [{ key: "nodate", label: "No date", tone: "muted" as const }] : []),
-  ];
-  return pivot(owed, by, columns, (d) => [{ column: columnOf(d), vehicles: stillToGo(d) }]);
-}
+/** Most ready first, then most coming next, then by name. */
+const byDemand = (a: { label: string; ready: Counts; next: Counts }, b: typeof a) =>
+  b.ready.total - a.ready.total || b.next.total - a.next.total || a.label.localeCompare(b.label);
 
-/* ---------------------------------------------------------------- headlines */
+export function deployBoard(deals: DemandDeal[], today: string): DeployBoard {
+  const board: DeployBoard = { ready: empty(), next: empty(), overdue: 0, cities: [] };
+  const cities = new Map<string, CityRow & { byClient: Map<string, ClientRow> }>();
 
-function sum<T>(list: T[], f: (x: T) => number) {
-  return list.reduce((s, x) => s + f(x), 0);
-}
+  for (const d of deals) {
+    const ready = isReady(d) ? stillToGo(d) : 0;
+    const next = isNext(d) ? d.fleetSize : 0;
+    if (!ready && !next) continue;
 
-/** The four numbers across the top of the page. */
-export function headlines(deals: DemandDeal[], months: string[]) {
-  const won = deals.filter((d) => d.stage === "closed_won");
-  const open = deals.filter((d) => (OPEN_STAGES as string[]).includes(d.stage));
-  const last = months[months.length - 1]!;
-  const inWindow = open.filter((d) => d.expectedCloseDate && monthKey(d.expectedCloseDate) <= last);
-  const cell = (list: DemandDeal[], vehicles: (d: DemandDeal) => number): Cell => ({
-    vehicles: sum(list, vehicles),
-    revenue: sum(list, (d) => vehicles(d) * (d.price ?? 0)),
-  });
-  return {
-    deployed: cell(won, (d) => d.vehiclesDeployed),
-    toDeploy: cell(won, stillToGo),
-    forecast: cell(inWindow, (d) => d.fleetSize),
-    pipeline: cell(open, (d) => d.fleetSize),
-  };
-}
+    const cityKey = d.cityId ?? "none";
+    let city = cities.get(cityKey);
+    if (!city) {
+      city = { key: cityKey, label: d.city ?? NO_CITY, ready: empty(), next: empty(), clients: [], byClient: new Map() };
+      cities.set(cityKey, city);
+    }
+    let client = city.byClient.get(d.accountId);
+    if (!client) {
+      client = { key: d.accountId, label: d.client, ready: empty(), next: empty(), due: null, overdue: false };
+      city.byClient.set(d.accountId, client);
+    }
 
-/** Narrow before grouping: the page's City and Category filters. */
-export function filterDeals(
-  deals: DemandDeal[],
-  f: { cityId?: string; category?: string },
-) {
-  return deals.filter(
-    (d) =>
-      (!f.cityId || (d.cityId ?? "none") === f.cityId) &&
-      (!f.category || (d.category ?? "none") === f.category),
-  );
+    if (ready) {
+      for (const c of [board.ready, city.ready, client.ready]) addTo(c, d.category, ready);
+      const due = dueDate(d);
+      if (due) {
+        if (!client.due || due < client.due) client.due = due;
+        if (due < today) {
+          client.overdue = true;
+          board.overdue += ready;
+        }
+      }
+    }
+    if (next) for (const c of [board.next, city.next, client.next]) addTo(c, d.category, next);
+  }
+
+  board.cities = [...cities.values()]
+    .map((c) => ({
+      key: c.key,
+      label: c.label,
+      ready: c.ready,
+      next: c.next,
+      clients: [...c.byClient.values()].sort(byDemand),
+    }))
+    // Deals with no city go last, whatever their size: they are a gap to fix, not a place.
+    .sort((a, b) => Number(a.key === "none") - Number(b.key === "none") || byDemand(a, b));
+  return board;
 }

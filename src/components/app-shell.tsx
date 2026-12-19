@@ -106,6 +106,7 @@ const TITLES: Record<string, string> = {
   "/admin/cost-defaults": "Cost defaults",
   "/admin/website-leads": "Website leads",
   "/admin/reminders": "Reminders",
+  "/admin/fleet": "Fleet & plan",
   "/admin/leadership-links": "Leadership links",
   "/settings": "Settings",
   "/deployments": "Deployments",

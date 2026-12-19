@@ -521,6 +521,72 @@ export const leadershipLinks = pgTable(
   ],
 );
 
+/**
+ * The fleet MoEVing owns, by city and vehicle category (Vivek, Dec 2026), as
+ * Admin types it in each week — the CRM knows deals, not trucks. Of what is
+ * owned: deployed (running for a client), assigned (a client is waiting for
+ * it), and the rest is idle, worked out rather than stored.
+ */
+export const fleetInventory = pgTable(
+  "fleet_inventory",
+  {
+    id: id(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    cityId: uuid("city_id")
+      .notNull()
+      .references(() => cities.id, { onDelete: "cascade" }),
+    category: vehicleCategory("category").notNull(),
+    owned: integer("owned").notNull().default(0),
+    deployed: integer("deployed").notNull().default(0),
+    assigned: integer("assigned").notNull().default(0),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedByUserId: uuid("updated_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+  },
+  (t) => [
+    uniqueIndex("fleet_inventory_org_city_cat_idx").on(t.organizationId, t.cityId, t.category),
+    check(
+      "fleet_inventory_counts_valid",
+      sql`${t.owned} >= 0 and ${t.deployed} >= 0 and ${t.assigned} >= 0 and ${t.deployed} + ${t.assigned} <= ${t.owned}`,
+    ),
+  ],
+);
+
+/**
+ * The plan, by month and vehicle category: how many vehicles should be on
+ * the road by the end of the month, and how many new ones should have
+ * arrived by then — both counted from zero, not month on month. Either may be
+ * left blank.
+ */
+export const fleetPlan = pgTable(
+  "fleet_plan",
+  {
+    id: id(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    /** The first day of the month, YYYY-MM-01. */
+    month: date("month", { mode: "string" }).notNull(),
+    category: vehicleCategory("category").notNull(),
+    target: integer("target"),
+    arriving: integer("arriving"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedByUserId: uuid("updated_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+  },
+  (t) => [
+    uniqueIndex("fleet_plan_org_month_cat_idx").on(t.organizationId, t.month, t.category),
+    check(
+      "fleet_plan_counts_valid",
+      sql`(${t.target} is null or ${t.target} >= 0) and (${t.arriving} is null or ${t.arriving} >= 0) and extract(day from ${t.month}) = 1`,
+    ),
+  ],
+);
+
 /* -------------------------------------------------------------------- sales */
 
 export const accounts = pgTable(

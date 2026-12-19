@@ -1,5 +1,6 @@
 import { ChevronRight } from "lucide-react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { after } from "next/server";
 
 import { deployBoard, type ClientRow, type Counts } from "@/lib/demand";
@@ -10,13 +11,16 @@ import {
   resolveLeadershipLink,
 } from "@/server/demand-queries";
 
+import { PlanSection } from "./plan-section";
+
 export const dynamic = "force-dynamic";
 
 /**
- * The leadership page (Vivek, Dec 2026): a live board of the vehicles ops has
- * to put on the road — by city, opening into clients, in 1T / 1.7T / HCV.
- * Big number: ready now (won or contracting, not yet deployed). Small grey
- * "+n": coming next (in negotiation).
+ * The leadership page (Vivek, Dec 2026). Opens on Plan vs actual — progress
+ * toward the fleet target, per vehicle category — with a switch to Live
+ * demand: the vehicles ops has to put on the road, by city, opening into
+ * clients, in 1T / 1.7T / HCV. Big number: ready now (won or contracting, not
+ * yet deployed). Small grey "+n": coming next (in negotiation).
  *
  * The link in the address IS the access — made, counted and switched off in
  * Admin → Leadership links. It is read-only and rendered on the server; a
@@ -25,7 +29,7 @@ export const dynamic = "force-dynamic";
  * a site someone clicks through to.
  */
 export const metadata: Metadata = {
-  title: "Vehicles to deploy · Good Deal",
+  title: "Plan vs actual · Good Deal",
   robots: { index: false, follow: false, nocache: true },
   referrer: "no-referrer",
 };
@@ -37,18 +41,24 @@ const BASE_COLS: Col[] = [
   { key: "hcv", label: "HCV" },
 ];
 
-export default async function LeadershipPage({ params }: { params: Promise<{ token: string }> }) {
-  const { token } = await params;
+type View = "plan" | "demand";
+
+export default async function LeadershipPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ token: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const [{ token }, sp] = await Promise.all([params, searchParams]);
   const link = await resolveLeadershipLink(token);
   if (!link) return <Inactive />;
   after(() => recordLeadershipView(link.id));
 
+  const view: View = sp.view === "demand" ? "demand" : "plan";
   const today = todayInIndia();
   const board = deployBoard(await getDemandDeals(link.organizationId), today);
-  // Deals with no vehicle type get a column only while there are some, so the
-  // gap is visible without crowding the board when there are none.
-  const cols: Col[] =
-    board.ready.other || board.next.other ? [...BASE_COLS, { key: "other", label: "Not set" }] : BASE_COLS;
+  const base = `/view/${token}`;
 
   return (
     <div className="min-h-dvh bg-canvas">
@@ -56,21 +66,73 @@ export default async function LeadershipPage({ params }: { params: Promise<{ tok
         <header className="mb-5 flex flex-wrap items-end justify-between gap-3 md:mb-6">
           <div>
             <p className="text-[12px] font-semibold uppercase tracking-wide text-brand-ink">
-              {link.organizationName} · Live demand
+              {link.organizationName} · {view === "plan" ? "Plan vs actual" : "Live demand"}
             </p>
-            <h1 className="mt-1 text-[26px] font-bold tracking-tight md:text-[32px]">Vehicles to deploy</h1>
+            {view === "plan" ? (
+              <h1 className="mt-1 text-[26px] font-bold tracking-tight md:text-[32px]">Plan vs actual</h1>
+            ) : (
+              <h1 className="mt-1 text-[26px] font-bold tracking-tight md:text-[32px]">Vehicles to deploy</h1>
+            )}
             <p className="mt-1 max-w-2xl text-[13.5px] text-muted md:text-[15px]">
-              Big number: ready for ops now (signed or contracting, not yet on the road). Small number:
-              coming next (in negotiation). Tap a city to see its clients.
+              {view === "plan"
+                ? "Actual = vehicles deployed + vehicles with signed demand. Ticks mark the month-end targets."
+                : "Big number: ready for ops now (signed or contracting, not yet on the road). Small number: coming next (in negotiation). Tap a city to see its clients."}
             </p>
           </div>
-          <p className="flex items-center gap-2 text-[12.5px] text-muted">
-            <span className="size-2 rounded-full bg-brand" aria-hidden="true" />
-            Live · {formatDateTimeInIndia(new Date())}
-          </p>
+          <div className="flex flex-col items-end gap-2">
+            <nav aria-label="View" className="flex h-11 rounded-xl border border-line bg-white p-[3px]">
+              {(
+                [
+                  ["plan", "Plan vs actual", base],
+                  ["demand", "Live demand", `${base}?view=demand`],
+                ] as const
+              ).map(([key, label, href]) => (
+                <Link
+                  key={key}
+                  href={href}
+                  aria-current={view === key ? "page" : undefined}
+                  className={cn(
+                    "flex items-center rounded-lg px-3.5 text-[13.5px] font-semibold transition",
+                    view === key ? "bg-ink text-white" : "text-muted hover:bg-canvas hover:text-ink",
+                  )}
+                >
+                  {label}
+                </Link>
+              ))}
+            </nav>
+            <p className="flex items-center gap-2 text-[12.5px] text-muted">
+              <span className="size-2 rounded-full bg-brand" aria-hidden="true" />
+              Live · {formatDateTimeInIndia(new Date())}
+            </p>
+          </div>
         </header>
 
-        <section aria-label="Totals" className="mb-5 flex flex-wrap gap-3 md:mb-6">
+        {view === "plan" ? (
+          <PlanSection organizationId={link.organizationId} board={board} today={today} demandHref={`${base}?view=demand`} />
+        ) : (
+          <LiveDemand board={board} today={today} />
+        )}
+
+        <footer className="mt-8 border-t border-line pt-4 text-[12px] leading-relaxed text-muted">
+          {view === "plan"
+            ? "Deployed and fleet counts are entered by MoEVing each week; signed demand is live from the CRM. Signed = won and contracting deals, less vehicles already deployed or dropped. Negotiation is shown but not counted. "
+            : "Ready = vehicles in won and contracting deals, less those already deployed or dropped. Coming next = the full fleet of deals in negotiation. Earlier stages are not counted. A due date is the deal\u2019s deployment date (or, before it is set, its closing date). "}
+          Vehicle categories: 1T (Tata Ace), 1.7T (Switch, Eicher, Montra), HCV (Ultra series). This link was
+          shared with you by MoEVing — please do not forward it.
+        </footer>
+      </div>
+    </div>
+  );
+}
+
+function LiveDemand({ board, today }: { board: ReturnType<typeof deployBoard>; today: string }) {
+  // Deals with no vehicle type get a column only while there are some, so the
+  // gap is visible without crowding the board when there are none.
+  const cols: Col[] =
+    board.ready.other || board.next.other ? [...BASE_COLS, { key: "other", label: "Not set" }] : BASE_COLS;
+  return (
+    <>
+      <section aria-label="Totals" className="mb-5 flex flex-wrap gap-3 md:mb-6">
           <div className="flex flex-[1_1_300px] items-center gap-6 rounded-[16px] bg-ink px-5 py-4 text-white md:px-6 md:py-5">
             <div>
               <p className="text-[13px] text-white/70">Ready to deploy</p>
@@ -122,15 +184,7 @@ export default async function LeadershipPage({ params }: { params: Promise<{ tok
           </>
         )}
 
-        <footer className="mt-8 border-t border-line pt-4 text-[12px] leading-relaxed text-muted">
-          Ready = vehicles in won and contracting deals, less those already deployed or dropped. Coming
-          next = the full fleet of deals in negotiation. Earlier stages are not counted. A due date is the
-          deal&apos;s deployment date (or, before it is set, its closing date). Vehicle categories: 1T
-          (Tata Ace), 1.7T (Switch, Eicher, Montra), HCV (Ultra series). This link was shared with you by
-          MoEVing — please do not forward it.
-        </footer>
-      </div>
-    </div>
+    </>
   );
 }
 

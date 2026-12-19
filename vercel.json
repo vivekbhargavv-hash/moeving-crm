@@ -1,5 +1,19 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "regions": ["sin1"],
-  "framework": "nextjs"
+  "framework": "nextjs",
+  "schedules": {
+    "stale-deals-push": {
+      "schedule": "0 10 * * 1-5",
+      "timezone": "Asia/Kolkata",
+      "path": "/api/cron/stale-push",
+      "requestMethod": "GET"
+    },
+    "stale-deals-email": {
+      "schedule": "0 9 * * 1",
+      "timezone": "Asia/Kolkata",
+      "path": "/api/cron/stale-email",
+      "requestMethod": "GET"
+    }
+  }
 }

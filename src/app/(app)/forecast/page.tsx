@@ -35,6 +35,7 @@ export default async function ForecastPage({
     // Pipeline's shape. A link saved when these took one value still works.
     cityIds: list("city"),
     vehicleTypeIds: list("vehicle"),
+    vehicleCategories: list("cat"),
     ownerIds: list("spoc"),
     stages: list("stage") as SalesStage[],
     // No `from`: a deal whose closing month has passed is still open, and

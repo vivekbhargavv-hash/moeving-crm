@@ -82,6 +82,21 @@ const ITEMS: Item[] = [
     ),
   },
   {
+    q: "Why does a deal say \u201cno update\u201d?",
+    for: SELLERS,
+    a: (
+      <>
+        Nobody has added a note or moved its stage for a while — the number of
+        days is set by an admin in <b>Admin → Reminders</b>. Editing a price or
+        a date does not count; writing down where the conversation stands does.
+        Add a note on the deal and the mark goes. Deals that need an update are
+        listed in a phone notification on weekdays at 10am and in an email on
+        Mondays, and the <b>Needs update</b> button on the Pipeline shows just
+        those.
+      </>
+    ),
+  },
+  {
     q: "Where do Website leads come from?",
     for: LEADS,
     a: (

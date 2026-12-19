@@ -48,11 +48,13 @@ export default async function MasterDataPage() {
           table="vehicleTypes"
           title="Vehicle types"
           orderable
-          orderHint="This is the order the sales team sees when adding a deal. Put the ones you sell most at the top."
+          withCategory
+          orderHint="This is the order the sales team sees when adding a deal. Put the ones you sell most at the top. The category (1T, 1.7T, HCV) is how the leadership page groups demand — tap a type to change it."
           items={vehicleRows.map((v) => ({
             id: v.id,
             label: v.name,
             isActive: v.isActive,
+            category: v.category,
           }))}
         />
         <MasterDataEditor

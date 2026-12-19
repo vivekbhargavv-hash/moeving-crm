@@ -14,6 +14,7 @@ import { OVERDUE } from "@/lib/forecast";
 import { loadDrilldown } from "@/server/forecast-actions";
 
 const FIELD = "h-11 w-full min-w-0 rounded-xl px-2 text-[12px] font-medium";
+import { VEHICLE_CATEGORIES } from "@/lib/vehicle-categories";
 import type { ForecastCell, OpportunityCard, OpportunityFilters } from "@/server/queries";
 
 type Row = {
@@ -462,6 +463,7 @@ function FilterBar({
   for (const [key, values] of [
     ["city", filters.cityIds],
     ["vehicle", filters.vehicleTypeIds],
+    ["cat", filters.vehicleCategories],
     ["spoc", filters.ownerIds],
     ["stage", filters.stages],
   ] as const) {
@@ -520,6 +522,15 @@ function FilterBar({
           selected={filters.vehicleTypeIds ?? []}
           onChange={(next) => setParam("vehicle", next)}
           options={asOptions(options.vehicleTypes)}
+        />
+        <MultiPicker
+          title="Vehicle category"
+          allLabel="All categories"
+          many="categories"
+          className={FIELD}
+          selected={filters.vehicleCategories ?? []}
+          onChange={(next) => setParam("cat", next)}
+          options={VEHICLE_CATEGORIES.map((c) => ({ value: c.value, label: c.label }))}
         />
         <MultiPicker
           title="Deal owner"

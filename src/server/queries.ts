@@ -28,6 +28,7 @@ import {
   lostReasons,
   opportunities,
   opportunityEvents,
+  organizations,
   stageProbabilities,
   users,
   vehicleTypes,
@@ -41,8 +42,11 @@ import {
 } from "@/lib/dashboard";
 import type { CostDefault } from "@/lib/cost-defaults";
 import { dayBefore, forecastColumn, OVERDUE } from "@/lib/forecast";
+import { STALE_DAYS_DEFAULT } from "@/lib/stale-deals";
+import { isVehicleCategory } from "@/lib/vehicle-categories";
 import { todayInIndia } from "@/lib/utils";
 import { requireSession } from "@/server/auth";
+import { daysSinceActivitySql } from "@/server/reminders";
 
 export type OpportunityCard = {
   id: string;
@@ -82,6 +86,13 @@ export type OpportunityCard = {
    * on a won deal, which is the only place the Pipeline says "No agreement".
    */
   hasAgreement: boolean;
+  /** India calendar days since the last note or stage change. */
+  daysSinceUpdate: number;
+  /**
+   * Open, and quiet for at least the admin's number of days — the "Needs
+   * update" badge, and what the daily reminder lists (`lib/stale-deals.ts`).
+   */
+  needsUpdate: boolean;
 };
 
 export type OpportunityFilters = {
@@ -105,6 +116,8 @@ export type OpportunityFilters = {
   cityIds?: string[];
   ownerIds?: string[];
   vehicleTypeIds?: string[];
+  /** 1t / 1_7t / hcv — every vehicle type filed under those categories. */
+  vehicleCategories?: string[];
   /**
    * Customer, deal or city, matched in SQL.
    *
@@ -113,6 +126,11 @@ export type OpportunityFilters = {
    * one feature whose job is to find them.
    */
   search?: string;
+  /**
+   * Only open deals with no note or stage change for this many days — the
+   * Pipeline's "Needs update" switch. The caller passes the admin's number.
+   */
+  staleAfterDays?: number;
   /** A backstop, so no single screen can ever be unbounded. */
   limit?: number;
 };
@@ -140,6 +158,22 @@ function filterConditions(
   }
   if (f.vehicleTypeIds?.length) {
     where.push(inArray(opportunities.vehicleTypeId, f.vehicleTypeIds));
+  }
+  const categories = (f.vehicleCategories ?? []).filter(isVehicleCategory);
+  if (categories.length) {
+    where.push(
+      inArray(
+        opportunities.vehicleTypeId,
+        db
+          .select({ id: vehicleTypes.id })
+          .from(vehicleTypes)
+          .where(inArray(vehicleTypes.category, categories)),
+      ),
+    );
+  }
+  if (f.staleAfterDays) {
+    where.push(inArray(opportunities.stage, OPEN_STAGES));
+    where.push(sql`${daysSinceActivitySql} >= ${f.staleAfterDays}`);
   }
   const q = f.search?.trim();
   if (q) {
@@ -202,12 +236,13 @@ const cardColumns = {
   ownerName: users.name,
   ownerId: opportunities.ownerUserId,
   hasAgreement: hasAgreementSql,
+  daysSinceUpdate: daysSinceActivitySql,
 };
 
 export async function listOpportunities(
   filters: OpportunityFilters = {},
 ): Promise<OpportunityCard[]> {
-  const session = await requireSession();
+  const [session, settings] = await Promise.all([requireSession(), getOrgSettings()]);
   const rows = await db
     .select(cardColumns)
     .from(opportunities)
@@ -219,15 +254,31 @@ export async function listOpportunities(
     .orderBy(asc(opportunities.expectedCloseDate), desc(opportunities.updatedAt))
     .limit(filters.limit ?? 5000);
 
-  return rows.map(toCard);
+  return rows.map((r) => toCard(r, settings.staleAfterDays));
+}
+
+/** How many deals match, without fetching them — the "Needs update" count. */
+export async function countOpportunities(filters: OpportunityFilters = {}) {
+  const session = await requireSession();
+  const [row] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(opportunities)
+    .innerJoin(accounts, eq(accounts.id, opportunities.accountId))
+    .leftJoin(cities, eq(cities.id, opportunities.cityId))
+    .where(and(...filterConditions(session.organizationId, session.userId, filters)));
+  return Number(row?.count ?? 0);
 }
 
 /** numeric(7,2) arrives as a string; every screen wants a number. */
-function toCard<T extends Omit<OpportunityCard, "value" | "marginPct"> & {
+function toCard<T extends Omit<OpportunityCard, "value" | "marginPct" | "needsUpdate"> & {
   marginPct: string | number | null;
-}>(r: T) {
+}>(r: T, staleAfterDays: number) {
+  const daysSinceUpdate = Number(r.daysSinceUpdate);
   return {
     ...r,
+    daysSinceUpdate,
+    needsUpdate:
+      (OPEN_STAGES as string[]).includes(r.stage) && daysSinceUpdate >= staleAfterDays,
     // Postgres answers "t"/"f" through some drivers; every screen wants a boolean.
     hasAgreement: r.hasAgreement === true || (r.hasAgreement as unknown) === "t",
     marginPct: r.marginPct === null ? null : Number(r.marginPct),
@@ -330,6 +381,16 @@ export async function getOpportunity(id: string) {
 }
 
 /* ------------------------------------------------------------- master data */
+
+/** This organization's own settings — today, the stale-deal threshold. */
+export const getOrgSettings = cache(async () => {
+  const session = await requireSession();
+  const [row] = await db
+    .select({ staleAfterDays: organizations.staleAfterDays })
+    .from(organizations)
+    .where(eq(organizations.id, session.organizationId));
+  return { staleAfterDays: row?.staleAfterDays ?? STALE_DAYS_DEFAULT };
+});
 
 export const getMasterData = cache(async () => {
   const session = await requireSession();
@@ -537,6 +598,8 @@ export type Deployment = {
   cityId: string | null;
   vehicleType: string | null;
   vehicleTypeId: string | null;
+  /** 1t / 1_7t / hcv, from the vehicle type. */
+  vehicleCategory: string | null;
   fleetSize: number;
   vehiclesDeployed: number;
   /** Sold but never going out, with a reason in the deployment log. */
@@ -581,6 +644,7 @@ export async function listDeployments(): Promise<Deployment[]> {
       cityId: opportunities.cityId,
       vehicleType: vehicleTypes.name,
       vehicleTypeId: opportunities.vehicleTypeId,
+      vehicleCategory: vehicleTypes.category,
       fleetSize: opportunities.fleetSize,
       vehiclesDeployed: opportunities.vehiclesDeployed,
       vehiclesDropped: opportunities.vehiclesDropped,

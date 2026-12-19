@@ -7,6 +7,7 @@ import * as React from "react";
 import { Badge, Button, Segmented, Sheet } from "@/components/ui";
 import { DeploymentGridView } from "@/components/deployments/grid";
 import { groupByCity, groupByDueDate } from "@/lib/deployment-groups";
+import { VEHICLE_CATEGORIES } from "@/lib/vehicle-categories";
 import {
   DROP_REASONS,
   isClosedOut,
@@ -74,6 +75,7 @@ export function DeploymentsBoard({
 }) {
   const [cityIds, setCityIds] = React.useState<string[]>([]);
   const [vehicleIds, setVehicleIds] = React.useState<string[]>([]);
+  const [categories, setCategories] = React.useState<string[]>([]);
   const [filtering, setFiltering] = React.useState(false);
   const [target, setTarget] = React.useState<Deployment | null>(null);
   const [view, setView] = React.useState<View>("date");
@@ -110,9 +112,12 @@ export function DeploymentsBoard({
     const has = (group: string[], v: string | null) =>
       group.length === 0 || (v !== null && group.includes(v));
     return deployments.filter(
-      (d) => has(cityIds, d.cityId) && has(vehicleIds, d.vehicleTypeId),
+      (d) =>
+        has(cityIds, d.cityId) &&
+        has(vehicleIds, d.vehicleTypeId) &&
+        has(categories, d.vehicleCategory),
     );
-  }, [deployments, cityIds, vehicleIds]);
+  }, [deployments, cityIds, vehicleIds, categories]);
 
   // A deal is done once every vehicle is out OR dropped (deployment-progress).
   const outstanding = filtered.filter((d) => !isClosedOut(d));
@@ -142,13 +147,14 @@ export function DeploymentsBoard({
 
   React.useEffect(
     () => setSectionsShown(SECTION_PAGE),
-    [view, cityIds, vehicleIds],
+    [view, cityIds, vehicleIds, categories],
   );
 
-  const filterCount = cityIds.length + vehicleIds.length;
+  const filterCount = cityIds.length + vehicleIds.length + categories.length;
   const exportParams = new URLSearchParams();
   if (cityIds.length) exportParams.set("city", cityIds.join(","));
   if (vehicleIds.length) exportParams.set("vehicle", vehicleIds.join(","));
+  if (categories.length) exportParams.set("cat", categories.join(","));
   const exportQuery = exportParams.size ? `?${exportParams}` : "";
   const exportHref = `/api/export/deployments${exportQuery}`;
   const logHref = `/api/export/deployment-log${exportQuery}`;
@@ -332,6 +338,7 @@ export function DeploymentsBoard({
               onClick={() => {
                 setCityIds([]);
                 setVehicleIds([]);
+                setCategories([]);
               }}
             >
               Clear
@@ -354,6 +361,16 @@ export function DeploymentsBoard({
             selected={cityIds}
             onToggle={(id) =>
               setCityIds((v) =>
+                v.includes(id) ? v.filter((x) => x !== id) : [...v, id],
+              )
+            }
+          />
+          <ChipGroup
+            label="Vehicle category"
+            options={VEHICLE_CATEGORIES.map((c) => ({ id: c.value, name: c.label }))}
+            selected={categories}
+            onToggle={(id) =>
+              setCategories((v) =>
                 v.includes(id) ? v.filter((x) => x !== id) : [...v, id],
               )
             }

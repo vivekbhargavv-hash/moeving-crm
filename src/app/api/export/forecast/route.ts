@@ -30,6 +30,7 @@ export async function GET(request: Request) {
   const deals = await listForecastDeals(months, {
     cityIds: listParam(url, "city"),
     vehicleTypeIds: listParam(url, "vehicle"),
+    vehicleCategories: listParam(url, "cat"),
     ownerIds: listParam(url, "spoc"),
     stages: listParam(url, "stage") as SalesStage[],
   });

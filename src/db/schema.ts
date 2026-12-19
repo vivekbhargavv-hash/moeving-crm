@@ -113,12 +113,33 @@ const createdAt = () =>
 
 /* ------------------------------------------------------------------ tenancy */
 
-export const organizations = pgTable("organizations", {
-  id: id(),
-  name: text("name").notNull(),
-  slug: text("slug").notNull().unique(),
-  createdAt: createdAt(),
-});
+export const organizations = pgTable(
+  "organizations",
+  {
+    id: id(),
+    name: text("name").notNull(),
+    slug: text("slug").notNull().unique(),
+    /**
+     * Days an open deal may go with no note and no stage change before it
+     * "needs an update" — the badge on the Pipeline, the daily phone reminder
+     * and the Monday email. Set in Admin → Reminders.
+     */
+    staleAfterDays: integer("stale_after_days").notNull().default(7),
+    /**
+     * The India date each reminder last went out. A schedule can be delivered
+     * twice; claiming the day here first means it is only ever sent once.
+     */
+    stalePushSentOn: date("stale_push_sent_on"),
+    staleEmailSentOn: date("stale_email_sent_on"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check(
+      "organizations_stale_after_days_range",
+      sql`${t.staleAfterDays} between 1 and 90`,
+    ),
+  ],
+);
 
 export const users = pgTable(
   "users",
@@ -170,6 +191,13 @@ export const cities = pgTable(
   (t) => [uniqueIndex("cities_org_name_idx").on(t.organizationId, t.name)],
 );
 
+/**
+ * The three groups leadership reads demand in (Vivek, Dec 2026): 1T (Tata
+ * Ace), 1.7T (Switch, Eicher, Montra…) and HCV (the Ultra series). A vehicle
+ * type is filed under one in Master data, so a new model needs no code.
+ */
+export const vehicleCategory = pgEnum("vehicle_category", ["1t", "1_7t", "hcv"]);
+
 export const vehicleTypes = pgTable(
   "vehicle_types",
   {
@@ -178,6 +206,8 @@ export const vehicleTypes = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
+    /** Null until an admin files it; shows as "No category". */
+    category: vehicleCategory("category"),
     sortOrder: integer("sort_order").notNull().default(0),
     isActive: boolean("is_active").notNull().default(true),
   },
@@ -456,6 +486,38 @@ export const leadIntakeKeys = pgTable(
   (t) => [
     uniqueIndex("lead_intake_keys_hash_idx").on(t.keyHash),
     index("lead_intake_keys_org_idx").on(t.organizationId),
+  ],
+);
+
+/**
+ * A no-login, view-only link to the leadership demand page (/view/<token>).
+ *
+ * The token is the whole of the access, so it is long and random, and an admin
+ * can revoke a link the moment it travels further than it should. It is kept
+ * as it is, not hashed, so Admin can copy a link again at any time: it opens a
+ * read-only summary, not the CRM, and the same database holds that summary.
+ */
+export const leadershipLinks = pgTable(
+  "leadership_links",
+  {
+    id: id(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    /** Who it was made for — "CEO", "Board". */
+    label: text("label").notNull(),
+    token: text("token").notNull(),
+    createdByUserId: uuid("created_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: createdAt(),
+    lastViewedAt: timestamp("last_viewed_at", { withTimezone: true }),
+    viewCount: integer("view_count").notNull().default(0),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("leadership_links_token_idx").on(t.token),
+    index("leadership_links_org_idx").on(t.organizationId),
   ],
 );
 
@@ -1082,6 +1144,7 @@ export type Opportunity = typeof opportunities.$inferSelect;
 export type User = typeof users.$inferSelect;
 export type SalesStage = (typeof salesStage.enumValues)[number];
 export type AgreementType = (typeof agreementType.enumValues)[number];
+export type VehicleCategory = (typeof vehicleCategory.enumValues)[number];
 export type DropReason = (typeof dropReason.enumValues)[number];
 export type MeetingLevel = (typeof meetingLevel.enumValues)[number];
 export type MeetingKind = (typeof meetingKind.enumValues)[number];

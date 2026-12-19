@@ -23,12 +23,16 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const cityIds = listParam(url, "city");
   const vehicleIds = listParam(url, "vehicle");
+  const categories = listParam(url, "cat");
   const has = (group: string[], v: string | null) =>
     group.length === 0 || (v !== null && group.includes(v));
 
   const today = todayInIndia();
   const deployments = (await listDeployments()).filter(
-    (d) => has(cityIds, d.cityId) && has(vehicleIds, d.vehicleTypeId),
+    (d) =>
+      has(cityIds, d.cityId) &&
+      has(vehicleIds, d.vehicleTypeId) &&
+      has(categories, d.vehicleCategory),
   );
 
   const header = [

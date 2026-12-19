@@ -1,6 +1,6 @@
 import "dotenv/config";
 
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 
 import { db } from "./index";
 import {
@@ -117,11 +117,25 @@ async function seedDemo(organizationId: string) {
     { name: "Moin Panwar", email: "moin@example.com" },
     { name: "Divya Nair", email: "divya@example.com" },
   ];
-  const repRows = await db
+  // A failed earlier run can leave these rows behind (they are inserted before
+  // the opportunities), so read them back rather than trusting returning(),
+  // which yields nothing for rows that hit onConflictDoNothing.
+  await db
     .insert(users)
     .values(reps.map((r) => ({ organizationId, ...r, role: "sales" as const })))
-    .onConflictDoNothing()
-    .returning();
+    .onConflictDoNothing();
+  const repRows = await db
+    .select()
+    .from(users)
+    .where(
+      and(
+        eq(users.organizationId, organizationId),
+        inArray(
+          users.email,
+          reps.map((r) => r.email),
+        ),
+      ),
+    );
 
   const cityRows = await db
     .select()
@@ -141,11 +155,19 @@ async function seedDemo(organizationId: string) {
     "ITC Last Mile", "Reefer On", "Viro Foods", "Navata SCS", "Pro Connect",
     "Compass Microsoft", "Renito Distributors",
   ];
-  const accountRows = await db
+  await db
     .insert(accounts)
     .values(customers.map((name) => ({ organizationId, name })))
-    .onConflictDoNothing()
-    .returning();
+    .onConflictDoNothing();
+  const accountRows = await db
+    .select()
+    .from(accounts)
+    .where(
+      and(
+        eq(accounts.organizationId, organizationId),
+        inArray(accounts.name, customers),
+      ),
+    );
 
   const stages: SalesStage[] = [
     "first_contact", "solutioning", "proposal", "negotiation",
@@ -169,6 +191,11 @@ async function seedDemo(organizationId: string) {
 
       const revenue = price * fleetSize;
       const won = stage === "closed_won";
+      // Won deals must carry a deployment date (opps_won_requires_deployment_date):
+      // put the trucks on the road three weeks before the expected close.
+      const deploymentDate = won
+        ? new Date(Date.parse(closeDate) - 21 * 86_400_000).toISOString().slice(0, 10)
+        : null;
       const share = (pct: number) => Math.round((revenue * pct) / 100);
 
       return {
@@ -186,6 +213,7 @@ async function seedDemo(organizationId: string) {
         fleetSize,
         price,
         expectedCloseDate: closeDate,
+        deploymentDate,
         ownerUserId: pick(repRows, idx).id,
         notes: null,
         revenue: won ? revenue : null,

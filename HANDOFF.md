@@ -22,9 +22,11 @@ Read this, then `README.md` for setup mechanics.
 
 ## 0. START HERE — the things waiting on a human
 
-### Reminders, leadership page, vehicle categories (19 Dec) — NOT YET LIVE
+### Reminders, leadership page, vehicle categories (19 Dec) — PR open, migration APPLIED
 
-Three things Vivek asked for, in one PR:
+Three things Vivek asked for, in one PR (vivekbhargavv-hash/moeving-crm#39,
+branch `claude/zealous-davinci-7v1w33`; one PR rather than two because the
+session could push to one branch only):
 
 1. **Stale-deal reminders.** An open deal (First Contact → Contracting) with no
    note and no stage change for N days "needs an update". N is
@@ -64,14 +66,27 @@ Three things Vivek asked for, in one PR:
    set per type in Master data. Also a "Vehicle category" filter on the
    internal Forecast (`?cat=`) and Deployments screens and their exports.
 
-**Before merging — in this order:**
-- **Apply `drizzle/0017_reminders_categories_leadership.sql`** to production
-  (Neon connector, `run_sql_transaction`). Additive; the Pipeline, Forecast,
-  Deployments and Master data read its columns on every load, so it must go
-  first. It files existing vehicle types by name; check
-  `select name, category from vehicle_types` afterwards for any null.
+**Migration 0017 APPLIED to production on 19 Dec**, before its code merged, in
+one `run_sql_transaction` (12 statements, Vivek's go-ahead). Verified after:
+all 8 vehicle types filed, none null — 1T Tata Ace → 1T; 1.7T Tata Intra,
+1.7T Switch iev4, 1.7T Eicher, 1.7T Reefer → 1.7T; Ultra E7, E9, E12 → HCV.
+`stale_after_days` = 7, `leadership_links` empty. The code running before the
+merge ignores the new columns, so production is unaffected.
+
+**Heads-up for the first reminder:** at 7 days, **88 of 97 open deals** were
+stale on 19 Dec — almost the whole book has no note or stage change in a
+week. The first notification and Monday email will be long. Either expect
+that (it is the point), or raise the number in Admin → Reminders for the first
+weeks and bring it down as the team catches up.
+
+**Still to do — waiting on Vivek:**
 - **Set `CRON_SECRET`** in Vercel (Production). Without it the reminder jobs
   answer 401 and nothing is sent — safe, but off.
+- **Merge #39** (squash). The preview built READY on Vercel; it uses the
+  production database, so it works now that 0017 is in.
+- After merge: make a link in Admin → Leadership and open it; press **Send
+  me a test** in Admin → Reminders (proves push); check the Vercel project's
+  Schedules tab shows `stale-deals-push` and `stale-deals-email`.
 - **Email (optional, can follow):** `RESEND_API_KEY` and `EMAIL_FROM` on a
   domain verified in Resend. Until then Admin → Reminders says email is off and
   only phones are reminded. Which domain to send from was still open on 19 Dec.
@@ -200,7 +215,8 @@ is unaffected — its inserts take the identity default.
   Charging or Parking cannot be looked up. They fill by themselves once the
   owner sets those on the deal (any edit runs the fill).
 
-**Migrations 0000–0016 are all applied to production** (0016 on 27 Nov and
+**Migrations 0000–0017 are all applied to production** (0017 on 19 Dec, ahead
+of #39 — see the first item above; 0016 on 27 Nov and
 0015 on 26 Nov, both above; 0014 on 3 Nov, 0013, agreements,
 on 8 Oct before its code merged — renewal date NOT NULL; at that moment 6 won
 deals had no agreement and will say so). Migrations 0000–0012 are
